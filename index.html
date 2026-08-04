@@ -380,6 +380,9 @@
             
             selectedFilterMonth = dateInput.slice(0, 7);
             
+            document.getElementById('checkin-date').value = new Date().toISOString().split('T')[0];
+            document.getElementById('checkin-time').value = officialAttendanceTime;
+
             updateUI();
             showToast('تم الحفظ بنجاح!', 'success');
         }
@@ -403,12 +406,15 @@
         }
 
         function formatMonthName(yearMonthStr) {
-            // yearMonthStr format: "YYYY-MM" (e.g. "2026-08")
             const [year, month] = yearMonthStr.split('-');
             const dateObj = new Date(year, month - 1, 1);
             const monthName = dateObj.toLocaleDateString('ar-EG', { month: 'long' });
-            // Appends both the month name and the numerical month format (e.g., "أغسطس (08) 2026")
             return `${monthName} (${month}) ${year}`;
+        }
+
+        function getDayName(dateStr) {
+            const dateObj = new Date(dateStr);
+            return dateObj.toLocaleDateString('ar-EG', { weekday: 'long' });
         }
 
         function updateUI() {
@@ -460,6 +466,7 @@
             monthFilteredRecords.forEach(record => {
                 totalDelay += record.delay;
 
+                const dayName = getDayName(record.date);
                 const item = document.createElement('div');
                 item.className = "flex justify-between items-center bg-slate-900 border border-slate-700/50 p-2.5 rounded-lg text-xs";
                 
@@ -468,7 +475,7 @@
 
                 item.innerHTML = `
                     <div>
-                        <span class="font-semibold text-slate-200">${record.date}</span> 
+                        <span class="font-semibold text-slate-200">${record.date} (${dayName})</span> 
                         <span class="text-slate-400">(البصمة: ${record.time})</span>
                     </div>
                     <div class="flex items-center gap-3">
