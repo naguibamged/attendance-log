@@ -89,7 +89,7 @@
             <div class="mt-4">
                 <div class="flex justify-between items-center mb-2">
                     <h3 id="history-title" class="text-sm font-semibold text-slate-300">سجل الأيام المسجلة:</h3>
-                    <button onclick="clearHistoryForCurrentMonth()" class="text-xs text-rose-400 hover:underline">مسح سجل هذا الشهر</button>
+                    <button onclick="confirmClearMonthHistory()" class="text-xs text-rose-400 hover:underline">مسح سجل هذا الشهر</button>
                 </div>
                 <div id="history-list" class="space-y-2 max-h-40 overflow-y-auto pr-1">
                     <!-- Dynamic logs will appear here -->
@@ -182,30 +182,54 @@
 
         let selectedFilterMonth = todayDateStr.slice(0, 7);
 
-        function showToast(message, type = 'success') {
+        function showToast(message, type = 'success', actionCallback = null, actionText = '') {
             const container = document.getElementById('toast-container');
             const toast = document.createElement('div');
             
             let bgClass = "bg-emerald-600 text-white border-emerald-500";
             if (type === 'error') {
                 bgClass = "bg-rose-600 text-white border-rose-500";
-            } else if (type === 'warning') {
-                bgClass = "bg-amber-600 text-white border-amber-500";
+            } else if (type === 'warning' || type === 'confirm') {
+                bgClass = "bg-slate-800 text-slate-100 border-amber-500 shadow-2xl";
             }
 
-            toast.className = `pointer-events-auto flex items-center justify-between shadow-xl rounded-xl px-4 py-3 border text-sm font-semibold transition-all duration-300 translate-y-[-20px] opacity-0 ${bgClass}`;
-            toast.innerHTML = `<span>${message}</span>`;
+            toast.className = `pointer-events-auto flex flex-col gap-2 shadow-xl rounded-xl p-4 border text-sm font-semibold transition-all duration-300 translate-y-[-20px] opacity-0 ${bgClass}`;
+            
+            let contentHTML = `<span>${message}</span>`;
+            if (actionCallback && actionText) {
+                contentHTML += `
+                    <div class="flex gap-2 justify-end mt-1">
+                        <button id="toast-action-btn" class="bg-rose-500 hover:bg-rose-600 text-white px-3 py-1 rounded-lg text-xs font-bold transition-all">${actionText}</button>
+                        <button id="toast-cancel-btn" class="bg-slate-700 hover:bg-slate-600 text-slate-300 px-3 py-1 rounded-lg text-xs font-semibold transition-all">إلغاء</button>
+                    </div>
+                `;
+            }
 
+            toast.innerHTML = contentHTML;
             container.appendChild(toast);
 
             setTimeout(() => {
                 toast.classList.remove('translate-y-[-20px]', 'opacity-0');
             }, 10);
 
-            setTimeout(() => {
-                toast.classList.add('translate-y-[-20px]', 'opacity-0');
-                setTimeout(() => toast.remove(), 300);
-            }, 3000);
+            if (actionCallback) {
+                toast.querySelector('#toast-action-btn').onclick = () => {
+                    actionCallback();
+                    dismissToast(toast);
+                };
+                toast.querySelector('#toast-cancel-btn').onclick = () => {
+                    dismissToast(toast);
+                };
+            } else {
+                setTimeout(() => {
+                    dismissToast(toast);
+                }, 3000);
+            }
+        }
+
+        function dismissToast(toast) {
+            toast.classList.add('translate-y-[-20px]', 'opacity-0');
+            setTimeout(() => toast.remove(), 300);
         }
 
         function validateTimeInput(input) {
@@ -395,22 +419,24 @@
             showToast('تم الحفظ بنجاح!', 'success');
         }
 
-        function deleteRecord(date) {
-            let records = getStoredData();
-            records = records.filter(r => r.date !== date);
-            localStorage.setItem('checkIns', JSON.stringify(records));
-            updateUI();
-            showToast('تم حذف السجل', 'warning');
+        function promptDeleteRecord(date) {
+            showToast(`هل تريد حذف سجل يوم ${date}؟`, 'confirm', () => {
+                let records = getStoredData();
+                records = records.filter(r => r.date !== date);
+                localStorage.setItem('checkIns', JSON.stringify(records));
+                updateUI();
+                showToast('تم حذف السجل بنجاح', 'warning');
+            }, 'تأكيد الحذف');
         }
 
-        function clearHistoryForCurrentMonth() {
-            if (confirm(`هل أنت متأكد من مسح سجلات شهر ${selectedFilterMonth}؟`)) {
+        function confirmClearMonthHistory() {
+            showToast(`هل أنت متأكد من مسح سجلات شهر ${selectedFilterMonth}؟`, 'confirm', () => {
                 let records = getStoredData();
                 records = records.filter(r => !r.date.startsWith(selectedFilterMonth));
                 localStorage.setItem('checkIns', JSON.stringify(records));
                 updateUI();
                 showToast('تم مسح سجلات هذا الشهر', 'warning');
-            }
+            }, 'مسح الكل');
         }
 
         function formatMonthName(yearMonthStr) {
@@ -488,7 +514,7 @@
                     </div>
                     <div class="flex items-center gap-3">
                         <span class="font-bold ${badgeClass}">${badgeText}</span>
-                        <button onclick="deleteRecord('${record.date}')" class="text-rose-400 hover:text-rose-300">حذف</button>
+                        <button onclick="promptDeleteRecord('${record.date}')" class="text-rose-400 hover:text-rose-300">حذف</button>
                     </div>
                 `;
                 historyList.appendChild(item);
