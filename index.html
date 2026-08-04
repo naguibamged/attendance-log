@@ -114,16 +114,23 @@
                 </div>
             </div>
 
-            <!-- Grace Period Duration Input (فترة السماح بالدقائق) -->
-            <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50">
-                <label for="grace-period-input" class="block text-sm font-medium text-slate-300 mb-2">فترة السماح (بالدقائق بعد الميعاد):</label>
-                <div class="flex gap-2">
-                    <input type="number" id="grace-period-input" min="0" max="60"
-                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                    <button onclick="saveGracePeriod()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-sm transition-all">
-                        حفظ
-                    </button>
+            <!-- Grace Period & Count From (فترة السماح وبدء الاحتساب) -->
+            <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50 space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label for="grace-period-input" class="block text-sm font-medium text-slate-300 mb-2">فترة السماح (دقائق الصفر):</label>
+                        <input type="number" id="grace-period-input" min="0" max="60"
+                            class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label for="count-from-input" class="block text-sm font-medium text-slate-300 mb-2">بدء الاحتساب من (الدقيقة):</label>
+                        <input type="number" id="count-from-input" min="0" max="60"
+                            class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
                 </div>
+                <button onclick="saveGraceAndCountSettings()" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2 rounded-xl text-sm transition-all">
+                    حفظ إعدادات السماح والاحتساب
+                </button>
             </div>
 
             <!-- Max Late Limit Input -->
@@ -160,7 +167,8 @@
 
     <script>
         let officialAttendanceTime = localStorage.getItem('officialTime') || "08:00";
-        let gracePeriodMinutes = parseInt(localStorage.getItem('gracePeriod')) || 15;
+        let gracePeriodMinutes = parseInt(localStorage.getItem('gracePeriod')) !== NaN && localStorage.getItem('gracePeriod') !== null ? parseInt(localStorage.getItem('gracePeriod')) : 15;
+        let countFromMinutes = parseInt(localStorage.getItem('countFrom')) !== NaN && localStorage.getItem('countFrom') !== null ? parseInt(localStorage.getItem('countFrom')) : 15;
         let allowedLimitMinutes = parseInt(localStorage.getItem('allowedLimit')) || 120;
         let maxLateLimitTime = localStorage.getItem('maxLateLimit') || "08:59";
 
@@ -173,6 +181,7 @@
         document.getElementById('checkin-time').value = officialAttendanceTime;
         document.getElementById('official-time-input').value = officialAttendanceTime;
         document.getElementById('grace-period-input').value = gracePeriodMinutes;
+        document.getElementById('count-from-input').value = countFromMinutes;
         document.getElementById('allowed-limit-input').value = allowedLimitMinutes;
         document.getElementById('max-late-input').value = maxLateLimitTime;
 
@@ -277,6 +286,7 @@
                 appTitle.innerText = "الإعدادات";
                 document.getElementById('official-time-input').value = officialAttendanceTime;
                 document.getElementById('grace-period-input').value = gracePeriodMinutes;
+                document.getElementById('count-from-input').value = countFromMinutes;
                 document.getElementById('max-late-input').value = maxLateLimitTime;
             }
         }
@@ -299,16 +309,21 @@
             showToast('تم حفظ ميعاد البصمة بنجاح!', 'success');
         }
 
-        function saveGracePeriod() {
-            const val = parseInt(document.getElementById('grace-period-input').value);
-            if (isNaN(val) || val < 0) {
-                showToast('من فضلك أدخل رقماً صحيحاً', 'error');
+        function saveGraceAndCountSettings() {
+            const graceVal = parseInt(document.getElementById('grace-period-input').value);
+            const countVal = parseInt(document.getElementById('count-from-input').value);
+
+            if (isNaN(graceVal) || graceVal < 0 || isNaN(countVal) || countVal < 0) {
+                showToast('من فضلك أدخل أرقاماً صحيحة', 'error');
                 return;
             }
-            gracePeriodMinutes = val;
-            localStorage.setItem('gracePeriod', val);
+
+            gracePeriodMinutes = graceVal;
+            countFromMinutes = countVal;
+            localStorage.setItem('gracePeriod', graceVal);
+            localStorage.setItem('countFrom', countVal);
             updateUI();
-            showToast('تم حفظ فترة السماح بنجاح!', 'success');
+            showToast('تم حفظ إعدادات السماح وبدء الاحتساب بنجاح!', 'success');
         }
 
         function saveAllowedLimit() {
@@ -397,7 +412,8 @@
             }
 
             const officialTotalMinutes = (offHours * 60) + offMinutes;
-            const thresholdTotalMinutes = officialTotalMinutes + gracePeriodMinutes;
+            const graceThresholdMinutes = officialTotalMinutes + gracePeriodMinutes;
+            const countFromTotalMinutes = officialTotalMinutes + countFromMinutes;
 
             const maxTotalMinutes = (maxHours * 60) + maxMinutes;
             const inputTotalMinutes = (inputHours * 60) + inputMinutes;
@@ -408,7 +424,11 @@
                 return;
             }
 
-            const diff = Math.max(0, inputTotalMinutes - thresholdTotalMinutes);
+            let diff = 0;
+            if (inputTotalMinutes > graceThresholdMinutes) {
+                diff = inputTotalMinutes - countFromTotalMinutes;
+                if (diff < 0) diff = 0;
+            }
 
             let records = getStoredData();
 
@@ -418,7 +438,8 @@
                 time: timeInput, 
                 delay: diff, 
                 officialTime: officialAttendanceTime,
-                gracePeriod: gracePeriodMinutes 
+                gracePeriod: gracePeriodMinutes,
+                countFrom: countFromMinutes
             };
 
             if (existingIndex > -1) {
