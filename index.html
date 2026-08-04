@@ -65,7 +65,7 @@
             </div>
 
             <!-- Save Button -->
-            <button onclick="saveCheckIn()" 
+            <button onclick="handleSaveAttempt()" 
                 class="w-full bg-emerald-500 hover:bg-emerald-600 active:scale-[0.98] text-slate-950 font-bold py-3 rounded-xl transition-all shadow-lg shadow-emerald-500/20">
                 حفظ وتسجيل التأخير
             </button>
@@ -355,6 +355,27 @@
         function changeActiveMonth(monthVal) {
             selectedFilterMonth = monthVal;
             updateUI();
+        }
+
+        function handleSaveAttempt() {
+            const dateInput = document.getElementById('checkin-date').value;
+            const timeInput = document.getElementById('checkin-time').value;
+
+            if (!dateInput || !timeInput) {
+                showToast('من فضلك أدخل التاريخ ووقت البصمة', 'error');
+                return;
+            }
+
+            const records = getStoredData();
+            const existingRecord = records.find(r => r.date === dateInput);
+
+            if (existingRecord) {
+                showToast(`يوجد بالفعل سجل ليوم ${dateInput} (الساعة: ${existingRecord.time}). هل تريد استبداله؟`, 'confirm', () => {
+                    saveCheckIn();
+                }, 'تحديث السجل');
+            } else {
+                saveCheckIn();
+            }
         }
 
         function saveCheckIn() {
