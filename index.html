@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>حساب وقت التأخير</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Cairo', sans-serif; }
+        #toast-container { transition: all 0.3s ease-in-out; }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center p-4 relative overflow-x-hidden">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none w-full max-w-sm px-4"></div>
+
+    <div class="bg-slate-800 border border-slate-700 shadow-2xl rounded-2xl p-6 sm:p-8 w-full max-w-lg relative">
+        
+        <!-- Navigation Header / Settings Button -->
+        <div class="flex justify-between items-center mb-6 border-b border-slate-700 pb-4">
+            <h1 id="app-title" class="text-xl sm:text-2xl font-bold text-emerald-400">
+                بصمت الساعة كام؟
+            </h1>
+            <button id="nav-btn" onclick="toggleView()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all">
+                الإعدادات ⚙️
+            </button>
+        </div>
+
+        <!-- VIEW 1: Main Home (Tracker) -->
+        <div id="view-home" class="space-y-4">
+            
+            <!-- Month Selector Filter Bar -->
+            <div class="bg-slate-900 border border-slate-700 rounded-xl p-3 flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-400">عرض شهر:</span>
+                <select id="month-filter" onchange="changeActiveMonth(this.value)"
+                    class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold">
+                    <!-- Dynamic Month Options -->
+                </select>
+            </div>
+
+            <!-- Date & Time Input Form -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="checkin-date" class="block text-sm font-medium text-slate-300 mb-2">التاريخ:</label>
+                    <input type="date" id="checkin-date" 
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        onchange="onDateChanged(this.value)">
+                </div>
+                <div>
+                    <label for="checkin-time" class="block text-sm font-medium text-slate-300 mb-2">وقت البصمة الفعلي:</label>
+                    <input type="time" id="checkin-time" min="08:00" max="08:59"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        oninput="validateTimeInput(this)">
+                </div>
+            </div>
+
+            <!-- Save Button -->
+            <button onclick="saveCheckIn()" 
+                class="w-full bg-emerald-500 hover:bg-emerald-600 active:scale-[0.98] text-slate-950 font-bold py-3 rounded-xl transition-all shadow-lg shadow-emerald-500/20">
+                حفظ وتسجيل التأخير
+            </button>
+
+            <!-- Monthly Summary Card -->
+            <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 mt-6">
+                <h2 id="summary-card-title" class="text-base font-semibold text-emerald-400 mb-3 border-b border-slate-800 pb-2">ملخص الشهر الحالي</h2>
+                <div class="grid grid-cols-2 gap-4 text-center">
+                    <div class="bg-slate-800 p-3 rounded-lg">
+                        <p class="text-xs text-slate-400 mb-1">إجمالي التأخير الخام</p>
+                        <p id="total-raw-delay" class="text-xl font-bold text-amber-400">0 دقيقة</p>
+                    </div>
+                    <div class="bg-slate-800 p-3 rounded-lg">
+                        <p id="allowance-label" class="text-xs text-slate-400 mb-1">المتبقي من رصيد (120 دقيقة)</p>
+                        <p id="remaining-allowance" class="text-xl font-bold text-emerald-400">120 دقيقة</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- History Log -->
+            <div class="mt-4">
+                <div class="flex justify-between items-center mb-2">
+                    <h3 id="history-title" class="text-sm font-semibold text-slate-300">سجل الأيام المسجلة:</h3>
+                    <button onclick="clearHistoryForCurrentMonth()" class="text-xs text-rose-400 hover:underline">مسح سجل هذا الشهر</button>
+                </div>
+                <div id="history-list" class="space-y-2 max-h-40 overflow-y-auto pr-1">
+                    <!-- Dynamic logs will appear here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 2: Settings Page -->
+        <div id="view-settings" class="hidden space-y-6">
+            <h2 class="text-lg font-semibold text-slate-200 border-b border-slate-700 pb-2">إعدادات النظام</h2>
+            
+            <!-- Official Attendance Time (ميعاد البصمة) -->
+            <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50">
+                <label for="official-time-input" class="block text-sm font-medium text-slate-300 mb-2">ميعاد البصمة (الافتراضي للفتح):</label>
+                <div class="flex gap-2">
+                    <input type="time" id="official-time-input" min="08:00" max="08:59"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        oninput="validateOfficialTimeInput(this)">
+                    <button onclick="saveOfficialTime()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-sm transition-all">
+                        حفظ
+                    </button>
+                </div>
+            </div>
+
+            <!-- Grace Period Duration Input (فترة السماح بالدقائق) -->
+            <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50">
+                <label for="grace-period-input" class="block text-sm font-medium text-slate-300 mb-2">فترة السماح (بالدقائق بعد الميعاد):</label>
+                <div class="flex gap-2">
+                    <input type="number" id="grace-period-input" min="0" max="60"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <button onclick="saveGracePeriod()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-sm transition-all">
+                        حفظ
+                    </button>
+                </div>
+            </div>
+
+            <!-- Max Late Limit Input -->
+            <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50">
+                <label for="max-late-input" class="block text-sm font-medium text-slate-300 mb-2">الحد الأقصى لوقت البصمة (نهاية الجهاز):</label>
+                <div class="flex gap-2">
+                    <input type="time" id="max-late-input" min="08:00" max="08:59"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        oninput="validateMaxLimitInput(this)">
+                    <button onclick="saveMaxLateLimit()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-sm transition-all">
+                        حفظ
+                    </button>
+                </div>
+            </div>
+
+            <!-- Allowed Minutes Customizer -->
+            <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50">
+                <label for="allowed-limit-input" class="block text-sm font-medium text-slate-300 mb-2">إجمالي دقائق السماح الشهرية:</label>
+                <div class="flex gap-2">
+                    <input type="number" id="allowed-limit-input" min="0" max="1000"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <button onclick="saveAllowedLimit()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-sm transition-all">
+                        حفظ
+                    </button>
+                </div>
+            </div>
+
+            <button onclick="toggleView()" class="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-3 rounded-xl transition-all">
+                العودة للرئيسية
+            </button>
+        </div>
+
+    </div>
+
+    <script>
+        let officialAttendanceTime = localStorage.getItem('officialTime') || "08:00";
+        let gracePeriodMinutes = parseInt(localStorage.getItem('gracePeriod')) || 15;
+        let allowedLimitMinutes = parseInt(localStorage.getItem('allowedLimit')) || 120;
+        let maxLateLimitTime = localStorage.getItem('maxLateLimit') || "08:59";
+
+        if (!officialAttendanceTime.startsWith("08:")) officialAttendanceTime = "08:00";
+        if (!maxLateLimitTime.startsWith("08:")) maxLateLimitTime = "08:59";
+
+        // Initialize Form Inputs
+        const todayDateStr = new Date().toISOString().split('T')[0];
+        document.getElementById('checkin-date').value = todayDateStr;
+        document.getElementById('checkin-time').value = officialAttendanceTime;
+        document.getElementById('official-time-input').value = officialAttendanceTime;
+        document.getElementById('grace-period-input').value = gracePeriodMinutes;
+        document.getElementById('allowed-limit-input').value = allowedLimitMinutes;
+        document.getElementById('max-late-input').value = maxLateLimitTime;
+
+        const checkinTimeInput = document.getElementById('checkin-time');
+        checkinTimeInput.min = "08:00";
+        checkinTimeInput.max = maxLateLimitTime;
+
+        let selectedFilterMonth = todayDateStr.slice(0, 7);
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            let bgClass = "bg-emerald-600 text-white border-emerald-500";
+            if (type === 'error') {
+                bgClass = "bg-rose-600 text-white border-rose-500";
+            } else if (type === 'warning') {
+                bgClass = "bg-amber-600 text-white border-amber-500";
+            }
+
+            toast.className = `pointer-events-auto flex items-center justify-between shadow-xl rounded-xl px-4 py-3 border text-sm font-semibold transition-all duration-300 translate-y-[-20px] opacity-0 ${bgClass}`;
+            toast.innerHTML = `<span>${message}</span>`;
+
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.classList.remove('translate-y-[-20px]', 'opacity-0');
+            }, 10);
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-[-20px]', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function validateTimeInput(input) {
+            if (!input.value) return;
+            const [hours] = input.value.split(':').map(Number);
+            if (hours !== 8) {
+                showToast('يجب أن تكون الساعة 8 فقط', 'error');
+                input.value = officialAttendanceTime;
+            }
+        }
+
+        function validateOfficialTimeInput(input) {
+            if (!input.value) return;
+            const [hours] = input.value.split(':').map(Number);
+            if (hours !== 8) {
+                showToast('ميعاد البصمة يجب أن يكون ضمن ساعة 8 صباحاً فقط', 'error');
+                input.value = "08:00";
+            }
+        }
+
+        function validateMaxLimitInput(input) {
+            if (!input.value) return;
+            const [hours] = input.value.split(':').map(Number);
+            if (hours !== 8) {
+                showToast('الحد الأقصى يجب أن يكون ضمن ساعة 8 صباحاً فقط', 'error');
+                input.value = "08:59";
+            }
+        }
+
+        function toggleView() {
+            const homeView = document.getElementById('view-home');
+            const settingsView = document.getElementById('view-settings');
+            const navBtn = document.getElementById('nav-btn');
+            const appTitle = document.getElementById('app-title');
+
+            if (homeView.classList.contains('hidden')) {
+                homeView.classList.remove('hidden');
+                settingsView.classList.add('hidden');
+                navBtn.innerText = "الإعدادات ⚙️";
+                appTitle.innerText = "بصمت الساعة كام؟";
+            } else {
+                homeView.classList.add('hidden');
+                settingsView.classList.remove('hidden');
+                navBtn.innerText = "الرئيسية 🏠";
+                appTitle.innerText = "الإعدادات";
+                document.getElementById('official-time-input').value = officialAttendanceTime;
+                document.getElementById('grace-period-input').value = gracePeriodMinutes;
+                document.getElementById('max-late-input').value = maxLateLimitTime;
+            }
+        }
+
+        function saveOfficialTime() {
+            const val = document.getElementById('official-time-input').value;
+            if (!val) {
+                showToast('من فضلك أدخل وقتاً صحيحاً', 'error');
+                return;
+            }
+            const [hours] = val.split(':').map(Number);
+            if (hours !== 8) {
+                showToast('ميعاد البصمة يجب أن يكون في حدود الساعة 8 صباحاً فقط', 'error');
+                return;
+            }
+
+            officialAttendanceTime = val;
+            localStorage.setItem('officialTime', val);
+            document.getElementById('checkin-time').value = officialAttendanceTime;
+            showToast('تم حفظ ميعاد البصمة بنجاح!', 'success');
+        }
+
+        function saveGracePeriod() {
+            const val = parseInt(document.getElementById('grace-period-input').value);
+            if (isNaN(val) || val < 0) {
+                showToast('من فضلك أدخل رقماً صحيحاً', 'error');
+                return;
+            }
+            gracePeriodMinutes = val;
+            localStorage.setItem('gracePeriod', val);
+            updateUI();
+            showToast('تم حفظ فترة السماح بنجاح!', 'success');
+        }
+
+        function saveAllowedLimit() {
+            const val = parseInt(document.getElementById('allowed-limit-input').value);
+            if (isNaN(val) || val < 0) {
+                showToast('من فضلك أدخل رقماً صحيحاً', 'error');
+                return;
+            }
+            allowedLimitMinutes = val;
+            localStorage.setItem('allowedLimit', val);
+            updateUI();
+            showToast('تم حفظ الحد المسموح به بنجاح!', 'success');
+        }
+
+        function saveMaxLateLimit() {
+            const val = document.getElementById('max-late-input').value;
+            if (!val) {
+                showToast('من فضلك أدخل وقتاً صحيحاً', 'error');
+                return;
+            }
+            const [hours] = val.split(':').map(Number);
+            if (hours !== 8) {
+                showToast('يجب أن يكون الحد الأقصى في حدود الساعة 8 صباحاً فقط', 'error');
+                return;
+            }
+
+            maxLateLimitTime = val;
+            localStorage.setItem('maxLateLimit', val);
+            checkinTimeInput.max = maxLateLimitTime;
+            showToast('تم حفظ الحد الأقصى للبصمة بنجاح!', 'success');
+        }
+
+        function getStoredData() {
+            return JSON.parse(localStorage.getItem('checkIns')) || [];
+        }
+
+        function onDateChanged(dateVal) {
+            if (!dateVal) return;
+            const chosenMonth = dateVal.slice(0, 7);
+            selectedFilterMonth = chosenMonth;
+            updateUI();
+        }
+
+        function changeActiveMonth(monthVal) {
+            selectedFilterMonth = monthVal;
+            updateUI();
+        }
+
+        function saveCheckIn() {
+            const dateInput = document.getElementById('checkin-date').value;
+            const timeInput = document.getElementById('checkin-time').value;
+
+            if (!dateInput || !timeInput) {
+                showToast('من فضلك أدخل التاريخ ووقت البصمة', 'error');
+                return;
+            }
+
+            const [offHours, offMinutes] = officialAttendanceTime.split(':').map(Number);
+            const [maxHours, maxMinutes] = maxLateLimitTime.split(':').map(Number);
+            const [inputHours, inputMinutes] = timeInput.split(':').map(Number);
+
+            if (inputHours !== 8) {
+                showToast('وقت البصمة يجب أن يكون ضمن ساعة 8 صباحاً فقط', 'error');
+                return;
+            }
+
+            const officialTotalMinutes = (offHours * 60) + offMinutes;
+            const thresholdTotalMinutes = officialTotalMinutes + gracePeriodMinutes;
+
+            const maxTotalMinutes = (maxHours * 60) + maxMinutes;
+            const inputTotalMinutes = (inputHours * 60) + inputMinutes;
+
+            const absoluteMinMinutes = 8 * 60;
+            if (inputTotalMinutes < absoluteMinMinutes || inputTotalMinutes > maxTotalMinutes) {
+                showToast(`وقت البصمة يجب أن يكون بين 08:00 صباحاً وحتى الحد الأقصى (${maxLateLimitTime})`, 'error');
+                return;
+            }
+
+            const diff = Math.max(0, inputTotalMinutes - thresholdTotalMinutes);
+
+            let records = getStoredData();
+
+            const existingIndex = records.findIndex(r => r.date === dateInput);
+            const recordData = { 
+                date: dateInput, 
+                time: timeInput, 
+                delay: diff, 
+                officialTime: officialAttendanceTime,
+                gracePeriod: gracePeriodMinutes 
+            };
+
+            if (existingIndex > -1) {
+                records[existingIndex] = recordData;
+            } else {
+                records.push(recordData);
+            }
+
+            records.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            localStorage.setItem('checkIns', JSON.stringify(records));
+            
+            selectedFilterMonth = dateInput.slice(0, 7);
+            
+            updateUI();
+            showToast('تم الحفظ بنجاح!', 'success');
+        }
+
+        function deleteRecord(date) {
+            let records = getStoredData();
+            records = records.filter(r => r.date !== date);
+            localStorage.setItem('checkIns', JSON.stringify(records));
+            updateUI();
+            showToast('تم حذف السجل', 'warning');
+        }
+
+        function clearHistoryForCurrentMonth() {
+            if (confirm(`هل أنت متأكد من مسح سجلات شهر ${selectedFilterMonth}؟`)) {
+                let records = getStoredData();
+                records = records.filter(r => !r.date.startsWith(selectedFilterMonth));
+                localStorage.setItem('checkIns', JSON.stringify(records));
+                updateUI();
+                showToast('تم مسح سجلات هذا الشهر', 'warning');
+            }
+        }
+
+        function formatMonthName(yearMonthStr) {
+            // yearMonthStr format: "YYYY-MM" (e.g. "2026-08")
+            const [year, month] = yearMonthStr.split('-');
+            const dateObj = new Date(year, month - 1, 1);
+            const monthName = dateObj.toLocaleDateString('ar-EG', { month: 'long' });
+            // Appends both the month name and the numerical month format (e.g., "أغسطس (08) 2026")
+            return `${monthName} (${month}) ${year}`;
+        }
+
+        function updateUI() {
+            const records = getStoredData();
+            const monthFilterSelect = document.getElementById('month-filter');
+            const historyList = document.getElementById('history-list');
+            const totalRawDelayEl = document.getElementById('total-raw-delay');
+            const remainingAllowanceEl = document.getElementById('remaining-allowance');
+            const allowanceLabel = document.getElementById('allowance-label');
+            const summaryCardTitle = document.getElementById('summary-card-title');
+            const historyTitle = document.getElementById('history-title');
+
+            let availableMonths = new Set();
+            availableMonths.add(todayDateStr.slice(0, 7));
+            records.forEach(r => {
+                if (r.date) availableMonths.add(r.date.slice(0, 7));
+            });
+
+            let sortedMonths = Array.from(availableMonths).sort().reverse();
+
+            monthFilterSelect.innerHTML = '';
+            sortedMonths.forEach(m => {
+                const opt = document.createElement('option');
+                opt.value = m;
+                opt.innerText = formatMonthName(m);
+                if (m === selectedFilterMonth) {
+                    opt.selected = true;
+                }
+                monthFilterSelect.appendChild(opt);
+            });
+
+            if (!sortedMonths.includes(selectedFilterMonth)) {
+                selectedFilterMonth = sortedMonths[0];
+            }
+
+            const formattedCurrentMonthLabel = formatMonthName(selectedFilterMonth);
+            summaryCardTitle.innerText = `ملخص شهر: ${formattedCurrentMonthLabel}`;
+            historyTitle.innerText = `سجل الأيام لشهر ${formattedCurrentMonthLabel}:`;
+
+            const monthFilteredRecords = records.filter(r => r.date && r.date.startsWith(selectedFilterMonth));
+
+            historyList.innerHTML = '';
+            let totalDelay = 0;
+
+            if (monthFilteredRecords.length === 0) {
+                historyList.innerHTML = '<p class="text-xs text-slate-500 text-center py-2">لا توجد سجلات في هذا الشهر بعد</p>';
+            }
+
+            monthFilteredRecords.forEach(record => {
+                totalDelay += record.delay;
+
+                const item = document.createElement('div');
+                item.className = "flex justify-between items-center bg-slate-900 border border-slate-700/50 p-2.5 rounded-lg text-xs";
+                
+                let badgeText = `${record.delay} دقيقة`;
+                let badgeClass = record.delay > 0 ? 'text-amber-400' : 'text-emerald-400';
+
+                item.innerHTML = `
+                    <div>
+                        <span class="font-semibold text-slate-200">${record.date}</span> 
+                        <span class="text-slate-400">(البصمة: ${record.time})</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="font-bold ${badgeClass}">${badgeText}</span>
+                        <button onclick="deleteRecord('${record.date}')" class="text-rose-400 hover:text-rose-300">حذف</button>
+                    </div>
+                `;
+                historyList.appendChild(item);
+            });
+
+            totalRawDelayEl.innerText = `${totalDelay} دقيقة`;
+
+            const remaining = allowedLimitMinutes - totalDelay;
+            allowanceLabel.innerText = `المتبقي من رصيد (${allowedLimitMinutes} دقيقة)`;
+            remainingAllowanceEl.innerText = `${remaining} دقيقة`;
+            
+            if (remaining >= 0) {
+                remainingAllowanceEl.className = "text-xl font-bold text-emerald-400";
+            } else {
+                remainingAllowanceEl.className = "text-xl font-bold text-rose-400";
+            }
+        }
+
+        updateUI();
+    </script>
+</body>
+</html>
