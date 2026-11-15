@@ -158,6 +158,32 @@
                 </div>
             </div>
 
+            <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50 space-y-3">
+                <h3 class="text-sm font-medium text-slate-300">نسخ احتياطي</h3>
+                <p class="text-xs text-slate-400 leading-relaxed">صدّر السجلات والإعدادات كملف JSON، أو استورد ملفاً من الموقع أو التطبيق.</p>
+                <div class="flex gap-2">
+                    <button onclick="exportBackup()" class="flex-1 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2 rounded-xl text-sm transition-all">
+                        تصدير
+                    </button>
+                    <button onclick="document.getElementById('import-file-input').click()" class="flex-1 bg-slate-700 hover:bg-slate-600 text-white font-bold py-2 rounded-xl text-sm transition-all">
+                        استيراد
+                    </button>
+                </div>
+                <input type="file" id="import-file-input" accept=".json,application/json" class="hidden" onchange="handleImportFile(this)">
+                <div id="import-confirm" class="hidden space-y-2 border-t border-slate-700 pt-3">
+                    <p id="import-confirm-text" class="text-sm text-slate-200"></p>
+                    <button onclick="applyImport('replace')" class="w-full bg-rose-500 hover:bg-rose-600 text-white font-bold py-2 rounded-xl text-sm transition-all">
+                        استبدال الكل
+                    </button>
+                    <button onclick="applyImport('merge')" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2 rounded-xl text-sm transition-all">
+                        دمج حسب التاريخ
+                    </button>
+                    <button onclick="cancelImport()" class="w-full bg-slate-700 hover:bg-slate-600 text-slate-200 font-semibold py-2 rounded-xl text-sm transition-all">
+                        إلغاء
+                    </button>
+                </div>
+            </div>
+
             <button onclick="toggleView()" class="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-3 rounded-xl transition-all">
                 العودة للرئيسية
             </button>
@@ -469,6 +495,220 @@
                 updateUI();
                 showToast('تم حذف السجل بنجاح', 'warning');
             }, 'تأكيد الحذف');
+        }
+
+        const BACKUP_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+        const BACKUP_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+        let pendingImport = null;
+
+        function isHourEightTime(time) {
+            const [hours] = String(time).split(':').map(Number);
+            return hours === 8;
+        }
+
+        function backupFileDate() {
+            const date = new Date();
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        function buildBackup() {
+            return {
+                version: 1,
+                exportedAt: new Date().toISOString(),
+                settings: {
+                    officialTime: officialAttendanceTime,
+                    gracePeriod: gracePeriodMinutes,
+                    countFrom: countFromMinutes,
+                    allowedLimit: allowedLimitMinutes,
+                    maxLateLimit: maxLateLimitTime,
+                },
+                checkIns: getStoredData(),
+            };
+        }
+
+        function downloadBackupFile(json, filename) {
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(url);
+        }
+
+        function exportBackup() {
+            const json = JSON.stringify(buildBackup(), null, 2);
+            const filename = `attendance-backup-${backupFileDate()}.json`;
+            downloadBackupFile(json, filename);
+            showToast('تم تنزيل ملف النسخ الاحتياطي', 'success');
+        }
+
+        function normalizeBackupRecord(raw) {
+            if (!raw || typeof raw !== 'object') return null;
+            const date = String(raw.date || '');
+            const time = String(raw.time || '');
+            if (!BACKUP_DATE_RE.test(date) || !BACKUP_TIME_RE.test(time)) return null;
+
+            const delay = Number(raw.delay);
+            const gracePeriod = Number(raw.gracePeriod);
+            const countFrom = Number(raw.countFrom);
+            return {
+                date,
+                time,
+                delay: Number.isFinite(delay) && delay >= 0 ? delay : 0,
+                officialTime: typeof raw.officialTime === 'string' ? raw.officialTime : officialAttendanceTime,
+                gracePeriod: Number.isFinite(gracePeriod) ? gracePeriod : gracePeriodMinutes,
+                countFrom: Number.isFinite(countFrom) ? countFrom : countFromMinutes,
+            };
+        }
+
+        function sanitizeBackupSettings(settings) {
+            if (!settings || typeof settings !== 'object') return null;
+            const result = {};
+
+            if (typeof settings.officialTime === 'string' && BACKUP_TIME_RE.test(settings.officialTime) && isHourEightTime(settings.officialTime)) {
+                result.officialTime = settings.officialTime;
+            }
+            if (typeof settings.maxLateLimit === 'string' && BACKUP_TIME_RE.test(settings.maxLateLimit) && isHourEightTime(settings.maxLateLimit)) {
+                result.maxLateLimit = settings.maxLateLimit;
+            }
+
+            const numericLimits = { gracePeriod: 60, countFrom: 60, allowedLimit: 1000 };
+            for (const [key, max] of Object.entries(numericLimits)) {
+                const value = Number(settings[key]);
+                if (Number.isFinite(value) && value >= 0 && value <= max) {
+                    result[key] = value;
+                }
+            }
+
+            return Object.keys(result).length ? result : null;
+        }
+
+        function parseBackup(text) {
+            let data;
+            try {
+                data = JSON.parse(text);
+            } catch {
+                return { error: 'الملف ليس JSON صالحاً' };
+            }
+
+            if (!data || typeof data !== 'object' || !Array.isArray(data.checkIns)) {
+                return { error: 'الملف لا يحتوي على سجلات بصمة' };
+            }
+
+            const byDate = new Map();
+            for (const item of data.checkIns) {
+                const record = normalizeBackupRecord(item);
+                if (!record) return { error: 'أحد السجلات ينقصه تاريخ أو وقت صحيح' };
+                byDate.set(record.date, record);
+            }
+
+            return {
+                backup: {
+                    checkIns: Array.from(byDate.values()),
+                    settings: sanitizeBackupSettings(data.settings),
+                },
+            };
+        }
+
+        function hideImportConfirm() {
+            pendingImport = null;
+            const panel = document.getElementById('import-confirm');
+            panel.classList.add('hidden');
+            document.getElementById('import-confirm-text').textContent = '';
+        }
+
+        function cancelImport() {
+            hideImportConfirm();
+        }
+
+        async function handleImportFile(input) {
+            const file = input.files && input.files[0];
+            input.value = '';
+            if (!file) return;
+
+            let text;
+            try {
+                text = await file.text();
+            } catch {
+                showToast('تعذر قراءة الملف', 'error');
+                return;
+            }
+
+            const parsed = parseBackup(text);
+            if (parsed.error) {
+                hideImportConfirm();
+                showToast(parsed.error, 'error');
+                return;
+            }
+
+            pendingImport = parsed.backup;
+            const count = parsed.backup.checkIns.length;
+            document.getElementById('import-confirm-text').textContent = `تم قراءة ${count} سجل. اختر طريقة الاستيراد.`;
+            document.getElementById('import-confirm').classList.remove('hidden');
+        }
+
+        function applyImportedSettings(settings) {
+            if (!settings) return;
+
+            if (settings.officialTime != null) {
+                officialAttendanceTime = settings.officialTime;
+                localStorage.setItem('officialTime', officialAttendanceTime);
+            }
+            if (settings.gracePeriod != null) {
+                gracePeriodMinutes = settings.gracePeriod;
+                localStorage.setItem('gracePeriod', gracePeriodMinutes);
+            }
+            if (settings.countFrom != null) {
+                countFromMinutes = settings.countFrom;
+                localStorage.setItem('countFrom', countFromMinutes);
+            }
+            if (settings.allowedLimit != null) {
+                allowedLimitMinutes = settings.allowedLimit;
+                localStorage.setItem('allowedLimit', allowedLimitMinutes);
+            }
+            if (settings.maxLateLimit != null) {
+                maxLateLimitTime = settings.maxLateLimit;
+                localStorage.setItem('maxLateLimit', maxLateLimitTime);
+                checkinTimeInput.max = maxLateLimitTime;
+            }
+
+            document.getElementById('official-time-input').value = officialAttendanceTime;
+            document.getElementById('grace-period-input').value = gracePeriodMinutes;
+            document.getElementById('count-from-input').value = countFromMinutes;
+            document.getElementById('allowed-limit-input').value = allowedLimitMinutes;
+            document.getElementById('max-late-input').value = maxLateLimitTime;
+            document.getElementById('checkin-time').value = officialAttendanceTime;
+        }
+
+        function applyImport(mode) {
+            if (!pendingImport) return;
+
+            const imported = pendingImport.checkIns;
+            let records;
+            if (mode === 'replace') {
+                records = imported.slice();
+            } else {
+                const byDate = new Map(getStoredData().map((record) => [record.date, record]));
+                imported.forEach((record) => byDate.set(record.date, record));
+                records = Array.from(byDate.values());
+            }
+
+            records.sort((a, b) => new Date(b.date) - new Date(a.date));
+            localStorage.setItem('checkIns', JSON.stringify(records));
+            applyImportedSettings(pendingImport.settings);
+
+            const importedMonth = records[0]?.date?.slice(0, 7);
+            if (importedMonth) selectedFilterMonth = importedMonth;
+
+            hideImportConfirm();
+            updateUI();
+            showToast(mode === 'replace' ? 'تم استبدال البيانات بالملف' : 'تم دمج السجلات حسب التاريخ', 'success');
         }
 
         function confirmClearMonthHistory() {
