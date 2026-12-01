@@ -35,7 +35,7 @@
         .minute-wheel-item.is-selected { color: #f8fafc; font-size: 2rem; font-weight: 700; }
         #minute-wheel .minute-wheel-item.is-selected { color: transparent; }
         .minute-column { position: relative; width: 5.5rem; }
-        .minute-type-input { position: absolute; top: 56px; left: 0; z-index: 2; width: 5.5rem; height: 56px; margin: 0; padding: 0; border: none; background: transparent; text-align: center; font-family: inherit; font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; color: #f8fafc; direction: ltr; caret-color: #34d399; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+        .minute-type-input { position: absolute; top: 56px; left: 0; z-index: 2; width: 5.5rem; height: 56px; margin: 0; padding: 0; border: none; background: transparent; text-align: center; font-family: inherit; font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; color: #f8fafc; direction: ltr; caret-color: #34d399; outline: none; pointer-events: none; user-select: none; -webkit-user-select: none; }
         .minute-sheet-actions { display: flex; gap: 0.75rem; margin-top: 1.25rem; }
     </style>
 </head>
@@ -377,8 +377,14 @@
             wheel.addEventListener('click', (event) => {
                 const item = event.target.closest('[data-index]');
                 if (!item) return;
+                const index = Number(item.dataset.index);
+                if (index === currentMinuteIndex()) {
+                    input.style.pointerEvents = 'auto';
+                    input.focus();
+                    return;
+                }
                 if (document.activeElement === input) input.blur();
-                scrollToMinute(Number(item.dataset.index));
+                scrollToMinute(index);
             });
             wheel.addEventListener('wheel', (event) => {
                 event.preventDefault();
@@ -390,6 +396,7 @@
             input.addEventListener('input', onMinuteTypeInput);
             input.addEventListener('focus', liftMinuteSheet);
             input.addEventListener('blur', () => {
+                input.style.pointerEvents = 'none';
                 const digits = input.value.replace(/\D/g, '');
                 if (!digits) input.value = minuteLabel(currentMinuteIndex());
                 else commitTypedMinute(digits);
@@ -402,32 +409,6 @@
                 }
             });
 
-            let minutePointer = null;
-            input.addEventListener('pointerdown', (event) => {
-                if (event.pointerType === 'mouse' && event.button !== 0) return;
-                event.preventDefault();
-                minutePointer = { id: event.pointerId, y: event.clientY, scroll: wheel.scrollTop, moved: false };
-                try { input.setPointerCapture(event.pointerId); } catch (error) {}
-            });
-            input.addEventListener('pointermove', (event) => {
-                if (!minutePointer || event.pointerId !== minutePointer.id) return;
-                const dy = event.clientY - minutePointer.y;
-                if (!minutePointer.moved && Math.abs(dy) < 10) return;
-                if (!minutePointer.moved) {
-                    minutePointer.moved = true;
-                    if (document.activeElement === input) input.blur();
-                }
-                wheel.scrollTop = minutePointer.scroll - dy;
-            });
-            function endMinutePointer(event) {
-                if (!minutePointer || event.pointerId !== minutePointer.id) return;
-                const moved = minutePointer.moved;
-                minutePointer = null;
-                if (moved) scrollToMinute(currentMinuteIndex());
-                else if (event.type === 'pointerup') input.focus();
-            }
-            input.addEventListener('pointerup', endMinutePointer);
-            input.addEventListener('pointercancel', endMinutePointer);
             input.addEventListener('wheel', (event) => {
                 event.preventDefault();
                 if (event.deltaY === 0) return;
