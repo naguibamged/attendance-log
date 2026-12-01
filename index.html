@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>حساب وقت التأخير</title>
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="البصمة">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/png" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <link rel="stylesheet" href="app.css">
+    <style>
+        body { font-family: 'Cairo', sans-serif; }
+        #toast-container { transition: all 0.3s ease-in-out; }
+        body.minute-sheet-open { overflow: hidden; }
+        .minute-sheet { position: fixed; inset: 0; z-index: 40; display: flex; align-items: flex-end; justify-content: center; }
+        .minute-sheet.hidden { display: none; }
+        .minute-sheet-backdrop { position: absolute; inset: 0; background: rgba(2, 6, 23, 0.72); }
+        .minute-sheet-panel { position: relative; width: min(100%, 32rem); background: #1e293b; border: 1px solid #334155; border-bottom: none; border-radius: 1.25rem 1.25rem 0 0; padding: 1.25rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom)); }
+        .minute-sheet-title { text-align: center; font-size: 1rem; font-weight: 700; color: #e2e8f0; margin-bottom: 1rem; }
+        .minute-picker-labels, .minute-wheel-row { display: flex; justify-content: center; gap: 1.5rem; }
+        .minute-picker-labels span, .minute-wheel { width: 5.5rem; text-align: center; }
+        .minute-picker-labels span { font-size: 0.75rem; font-weight: 600; color: #94a3b8; margin-bottom: 0.35rem; }
+        .minute-wheel-row { position: relative; }
+        .minute-wheel-highlight { position: absolute; left: 50%; top: 56px; width: 12.5rem; height: 56px; transform: translateX(-50%); border-radius: 0.9rem; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(52, 211, 153, 0.45); pointer-events: none; }
+        .minute-wheel { height: 168px; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; mask-image: linear-gradient(to bottom, transparent, #000 28%, #000 72%, transparent); }
+        .minute-wheel::-webkit-scrollbar { display: none; }
+        .minute-wheel-hour { overflow: hidden; }
+        .minute-wheel-pad, .minute-wheel-item { height: 56px; flex-shrink: 0; }
+        .minute-wheel-item { display: flex; align-items: center; justify-content: center; scroll-snap-align: center; font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; color: #64748b; direction: ltr; }
+        .minute-wheel-item.is-selected { color: #f8fafc; font-size: 2rem; font-weight: 700; }
+        .minute-sheet-actions { display: flex; gap: 0.75rem; margin-top: 1.25rem; }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center p-4 relative overflow-x-hidden">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none w-full max-w-sm px-4"></div>
+
+    <div class="bg-slate-800 border border-slate-700 shadow-2xl rounded-2xl p-6 sm:p-8 w-full max-w-lg relative">
+        
+        <!-- Navigation Header / Settings Button -->
+        <div class="flex justify-between items-center mb-6 border-b border-slate-700 pb-4">
+            <div class="flex items-center gap-2">
+                <!-- Custom Fingerprint SVG Icon next to Title -->
+                <svg class="w-7 h-7 text-emerald-400" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M6.89258 17.7897C6.9083 17.7633 6.92441 17.7369 6.9409 17.7107C8.14358 15.7988 8.8398 13.5379 8.8398 11.1034C8.8398 9.14189 10.4299 7.55176 12.3915 7.55176C14.353 7.55176 15.9431 9.14189 15.9431 11.1034C15.9431 12.0065 15.8816 12.8957 15.7626 13.7672M13.8825 19.8437C14.4257 18.7596 14.871 17.6179 15.2069 16.4309M18.6156 17.4359C19.1883 15.4236 19.4949 13.2993 19.4949 11.1033C19.4949 7.18026 16.3147 4 12.3916 4C11.0978 4 9.88477 4.34591 8.83997 4.9503M4.40039 14.9783C4.96924 13.8073 5.28831 12.4926 5.28831 11.1033C5.28831 9.8095 5.63422 8.59646 6.2386 7.55166M12.3915 11.1035C12.3915 14.2265 11.4958 17.1403 9.94727 19.6019" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <h1 id="app-title" class="text-xl sm:text-2xl font-bold text-emerald-400">
+                    بصمت الساعة كام؟
+                </h1>
+            </div>
+            <button id="nav-btn" onclick="toggleView()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all">
+                الإعدادات ⚙️
+            </button>
+        </div>
+
+        <!-- VIEW 1: Main Home (Tracker) -->
+        <div id="view-home" class="space-y-4">
+            
+            <!-- Month Selector Filter Bar -->
+            <div class="bg-slate-900 border border-slate-700 rounded-xl p-3 flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-400">عرض شهر:</span>
+                <select id="month-filter" onchange="changeActiveMonth(this.value)"
+                    class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold">
+                    <!-- Dynamic Month Options -->
+                </select>
+            </div>
+
+            <!-- Date & Time Input Form -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="checkin-date" class="block text-sm font-medium text-slate-300 mb-2">التاريخ:</label>
+                    <input type="date" id="checkin-date" 
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        onchange="onDateChanged(this.value)">
+                </div>
+                <div>
+                    <label for="checkin-time-btn" class="block text-sm font-medium text-slate-300 mb-2">وقت البصمة الفعلي:</label>
+                    <button type="button" id="checkin-time-btn" onclick="openMinutePicker('checkin-time')"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold tracking-wide">
+                        08:00
+                    </button>
+                    <input type="hidden" id="checkin-time" value="08:00">
+                </div>
+            </div>
+
+            <!-- Save Button -->
+            <button onclick="handleSaveAttempt()" 
+                class="w-full bg-emerald-500 hover:bg-emerald-600 active:scale-[0.98] text-slate-950 font-bold py-3 rounded-xl transition-all shadow-lg shadow-emerald-500/20">
+                حفظ وتسجيل التأخير
+            </button>
+
+            <!-- Monthly Summary Card -->
+            <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 mt-6">
+                <h2 id="summary-card-title" class="text-base font-semibold text-emerald-400 mb-3 border-b border-slate-800 pb-2">ملخص الشهر الحالي</h2>
+                <div class="grid grid-cols-2 gap-4 text-center">
+                    <div class="bg-slate-800 p-3 rounded-lg">
+                        <p class="text-xs text-slate-400 mb-1">إجمالي التأخير الخام</p>
+                        <p id="total-raw-delay" class="text-xl font-bold text-amber-400">0 دقيقة</p>
+                    </div>
+                    <div class="bg-slate-800 p-3 rounded-lg">
+                        <p id="allowance-label" class="text-xs text-slate-400 mb-1">المتبقي من رصيد (120 دقيقة)</p>
+                        <p id="remaining-allowance" class="text-xl font-bold text-emerald-400">120 دقيقة</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- History Log -->
+            <div class="mt-4">
+                <div class="flex justify-between items-center mb-2">
+                    <h3 id="history-title" class="text-sm font-semibold text-slate-300">سجل الأيام المسجلة:</h3>
+                    <button onclick="confirmClearMonthHistory()" class="text-xs text-rose-400 hover:underline">مسح سجل هذا الشهر</button>
+                </div>
+                <div id="history-list" class="space-y-2 max-h-40 overflow-y-auto pr-1">
+                    <!-- Dynamic logs will appear here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 2: Settings Page -->
+        <div id="view-settings" class="hidden space-y-6">
+            <h2 class="text-lg font-semibold text-slate-200 border-b border-slate-700 pb-2">إعدادات النظام</h2>
+            
+            <!-- Official Attendance Time (ميعاد البصمة) -->
+            <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50">
+                <label for="official-time-input-btn" class="block text-sm font-medium text-slate-300 mb-2">ميعاد البصمة (الافتراضي للفتح):</label>
+                <div class="flex gap-2">
+                    <button type="button" id="official-time-input-btn" onclick="openMinutePicker('official-time-input')"
+                        class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold tracking-wide">
+                        08:00
+                    </button>
+                    <input type="hidden" id="official-time-input" value="08:00">
+                    <button onclick="saveOfficialTime()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-sm transition-all">
+                        حفظ
+                    </button>
+                </div>
+            </div>
+
+            <!-- Grace Period & Count From (فترة السماح وبدء الاحتساب) -->
+            <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50 space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label for="grace-period-input" class="block text-sm font-medium text-slate-300 mb-2">فترة السماح (دقائق الصفر):</label>
+                        <input type="number" id="grace-period-input" min="0" max="60"
+                            class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label for="count-from-input" class="block text-sm font-medium text-slate-300 mb-2">بدء الاحتساب من (الدقيقة):</label>
+                        <input type="number" id="count-from-input" min="0" max="60"
+                            class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                </div>
+                <button onclick="saveGraceAndCountSettings()" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2 rounded-xl text-sm transition-all">
+                    حفظ إعدادات السماح والاحتساب
+                </button>
+            </div>
+
+            <!-- Max Late Limit Input -->
+            <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50">
+                <label for="max-late-input-btn" class="block text-sm font-medium text-slate-300 mb-2">الحد الأقصى لوقت البصمة (نهاية الجهاز):</label>
+                <div class="flex gap-2">
+                    <button type="button" id="max-late-input-btn" onclick="openMinutePicker('max-late-input')"
+                        class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold tracking-wide">
+                        08:59
+                    </button>
+                    <input type="hidden" id="max-late-input" value="08:59">
+                    <button onclick="saveMaxLateLimit()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-sm transition-all">
+                        حفظ
+                    </button>
+                </div>
+            </div>
+
+            <!-- Allowed Minutes Customizer -->
+            <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50">
+                <label for="allowed-limit-input" class="block text-sm font-medium text-slate-300 mb-2">إجمالي دقائق السماح الشهرية:</label>
+                <div class="flex gap-2">
+                    <input type="number" id="allowed-limit-input" min="0" max="1000"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <button onclick="saveAllowedLimit()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-sm transition-all">
+                        حفظ
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50 space-y-3">
+                <h3 class="text-sm font-medium text-slate-300">نسخ احتياطي</h3>
+                <p class="text-xs text-slate-400 leading-relaxed">صدّر السجلات والإعدادات كملف JSON، أو استورد ملفاً من الموقع أو التطبيق.</p>
+                <div class="flex gap-2">
+                    <button onclick="exportBackup()" class="flex-1 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2 rounded-xl text-sm transition-all">
+                        تصدير
+                    </button>
+                    <button onclick="document.getElementById('import-file-input').click()" class="flex-1 bg-slate-700 hover:bg-slate-600 text-white font-bold py-2 rounded-xl text-sm transition-all">
+                        استيراد
+                    </button>
+                </div>
+                <input type="file" id="import-file-input" accept=".json,application/json" class="hidden" onchange="handleImportFile(this)">
+                <div id="import-confirm" class="hidden space-y-2 border-t border-slate-700 pt-3">
+                    <p id="import-confirm-text" class="text-sm text-slate-200"></p>
+                    <button onclick="applyImport('replace')" class="w-full bg-rose-500 hover:bg-rose-600 text-white font-bold py-2 rounded-xl text-sm transition-all">
+                        استبدال الكل
+                    </button>
+                    <button onclick="applyImport('merge')" class="w-full bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-2 rounded-xl text-sm transition-all">
+                        دمج حسب التاريخ
+                    </button>
+                    <button onclick="cancelImport()" class="w-full bg-slate-700 hover:bg-slate-600 text-slate-200 font-semibold py-2 rounded-xl text-sm transition-all">
+                        إلغاء
+                    </button>
+                </div>
+            </div>
+
+            <button onclick="toggleView()" class="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-3 rounded-xl transition-all">
+                العودة للرئيسية
+            </button>
+        </div>
+
+    </div>
+
+    <div id="minute-sheet" class="minute-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="minute-sheet-title">
+        <button type="button" class="minute-sheet-backdrop" onclick="closeMinutePicker()" aria-label="إلغاء"></button>
+        <div class="minute-sheet-panel">
+            <h2 id="minute-sheet-title" class="minute-sheet-title">اختر الدقيقة</h2>
+            <div class="minute-picker-labels">
+                <span>الساعة</span>
+                <span>الدقيقة</span>
+            </div>
+            <div class="minute-wheel-row">
+                <div class="minute-wheel-highlight" aria-hidden="true"></div>
+                <div class="minute-wheel minute-wheel-hour" id="hour-wheel">
+                    <div class="minute-wheel-pad"></div>
+                    <div class="minute-wheel-item is-selected">08</div>
+                    <div class="minute-wheel-pad"></div>
+                </div>
+                <div class="minute-wheel" id="minute-wheel"></div>
+            </div>
+            <div class="minute-sheet-actions">
+                <button type="button" onclick="closeMinutePicker()" class="flex-1 bg-slate-700 hover:bg-slate-600 text-white font-bold py-3 rounded-xl transition-all">
+                    إلغاء
+                </button>
+                <button type="button" onclick="confirmMinutePicker()" class="flex-1 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-3 rounded-xl transition-all">
+                    تم
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let officialAttendanceTime = localStorage.getItem('officialTime') || "08:00";
+        let gracePeriodMinutes = parseInt(localStorage.getItem('gracePeriod')) !== NaN && localStorage.getItem('gracePeriod') !== null ? parseInt(localStorage.getItem('gracePeriod')) : 15;
+        let countFromMinutes = parseInt(localStorage.getItem('countFrom')) !== NaN && localStorage.getItem('countFrom') !== null ? parseInt(localStorage.getItem('countFrom')) : 15;
+        let allowedLimitMinutes = parseInt(localStorage.getItem('allowedLimit')) || 120;
+        let maxLateLimitTime = localStorage.getItem('maxLateLimit') || "08:59";
+
+        if (!officialAttendanceTime.startsWith("08:")) officialAttendanceTime = "08:00";
+        if (!maxLateLimitTime.startsWith("08:")) maxLateLimitTime = "08:59";
+
+        // Initialize Form Inputs
+        function localDateString(date = new Date()) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        const todayDateStr = localDateString();
+        document.getElementById('checkin-date').value = todayDateStr;
+        setTimeField('checkin-time', officialAttendanceTime);
+        setTimeField('official-time-input', officialAttendanceTime);
+        document.getElementById('grace-period-input').value = gracePeriodMinutes;
+        document.getElementById('count-from-input').value = countFromMinutes;
+        document.getElementById('allowed-limit-input').value = allowedLimitMinutes;
+        setTimeField('max-late-input', maxLateLimitTime);
+
+        const checkinTimeInput = document.getElementById('checkin-time');
+        checkinTimeInput.min = "08:00";
+        checkinTimeInput.max = maxLateLimitTime;
+
+        let selectedFilterMonth = todayDateStr.slice(0, 7);
+
+        function showToast(message, type = 'success', actionCallback = null, actionText = '') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            let bgClass = "bg-emerald-600 text-white border-emerald-500";
+            if (type === 'error') {
+                bgClass = "bg-rose-600 text-white border-rose-500";
+            } else if (type === 'warning' || type === 'confirm') {
+                bgClass = "bg-slate-800 text-slate-100 border-amber-500 shadow-2xl";
+            }
+
+            toast.className = `pointer-events-auto flex flex-col gap-2 shadow-xl rounded-xl p-4 border text-sm font-semibold transition-all duration-300 translate-y-[-20px] opacity-0 ${bgClass}`;
+            
+            let contentHTML = `<span>${message}</span>`;
+            if (actionCallback && actionText) {
+                contentHTML += `
+                    <div class="flex gap-2 justify-end mt-1">
+                        <button id="toast-action-btn" class="bg-rose-500 hover:bg-rose-600 text-white px-3 py-1 rounded-lg text-xs font-bold transition-all">${actionText}</button>
+                        <button id="toast-cancel-btn" class="bg-slate-700 hover:bg-slate-600 text-slate-300 px-3 py-1 rounded-lg text-xs font-semibold transition-all">إلغاء</button>
+                    </div>
+                `;
+            }
+
+            toast.innerHTML = contentHTML;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.classList.remove('translate-y-[-20px]', 'opacity-0');
+            }, 10);
+
+            if (actionCallback) {
+                toast.querySelector('#toast-action-btn').onclick = () => {
+                    actionCallback();
+                    dismissToast(toast);
+                };
+                toast.querySelector('#toast-cancel-btn').onclick = () => {
+                    dismissToast(toast);
+                };
+            } else {
+                setTimeout(() => {
+                    dismissToast(toast);
+                }, 3000);
+            }
+        }
+
+        function dismissToast(toast) {
+            toast.classList.add('translate-y-[-20px]', 'opacity-0');
+            setTimeout(() => toast.remove(), 300);
+        }
+
+        const MINUTE_ITEM_HEIGHT = 56;
+        const MINUTE_PICKER_TITLES = {
+            'checkin-time': 'وقت البصمة الفعلي',
+            'official-time-input': 'ميعاد البصمة',
+            'max-late-input': 'الحد الأقصى لوقت البصمة',
+        };
+        let minutePickerFieldId = null;
+
+        function setTimeField(id, value) {
+            const input = document.getElementById(id);
+            const button = document.getElementById(id + '-btn');
+            if (input) input.value = value;
+            if (button) button.textContent = value;
+        }
+
+        function buildMinuteWheel() {
+            const wheel = document.getElementById('minute-wheel');
+            let html = '<div class="minute-wheel-pad"></div>';
+            for (let minute = 0; minute < 60; minute++) {
+                const label = String(minute).padStart(2, '0');
+                html += `<div class="minute-wheel-item" data-index="${minute}">${label}</div>`;
+            }
+            html += '<div class="minute-wheel-pad"></div>';
+            wheel.innerHTML = html;
+
+            wheel.addEventListener('scroll', markSelectedMinute);
+            wheel.addEventListener('click', (event) => {
+                const item = event.target.closest('[data-index]');
+                if (!item) return;
+                wheel.scrollTop = Number(item.dataset.index) * MINUTE_ITEM_HEIGHT;
+                markSelectedMinute();
+            });
+            wheel.addEventListener('wheel', (event) => {
+                event.preventDefault();
+                if (event.deltaY === 0) return;
+                const next = Math.max(0, Math.min(59, currentMinuteIndex() + (event.deltaY > 0 ? 1 : -1)));
+                wheel.scrollTop = next * MINUTE_ITEM_HEIGHT;
+                markSelectedMinute();
+            }, { passive: false });
+        }
+
+        function currentMinuteIndex() {
+            const wheel = document.getElementById('minute-wheel');
+            const index = Math.round(wheel.scrollTop / MINUTE_ITEM_HEIGHT);
+            return Math.max(0, Math.min(59, index));
+        }
+
+        function markSelectedMinute() {
+            const index = currentMinuteIndex();
+            document.querySelectorAll('#minute-wheel .minute-wheel-item').forEach((item) => {
+                item.classList.toggle('is-selected', Number(item.dataset.index) === index);
+            });
+        }
+
+        function openMinutePicker(fieldId) {
+            minutePickerFieldId = fieldId;
+            const value = document.getElementById(fieldId).value || '08:00';
+            const minute = Math.max(0, Math.min(59, Number(value.split(':')[1]) || 0));
+            document.getElementById('minute-sheet-title').textContent = MINUTE_PICKER_TITLES[fieldId] || 'اختر الدقيقة';
+            document.getElementById('minute-sheet').classList.remove('hidden');
+            document.body.classList.add('minute-sheet-open');
+            const wheel = document.getElementById('minute-wheel');
+            requestAnimationFrame(() => {
+                wheel.scrollTop = minute * MINUTE_ITEM_HEIGHT;
+                markSelectedMinute();
+            });
+        }
+
+        function closeMinutePicker() {
+            minutePickerFieldId = null;
+            document.getElementById('minute-sheet').classList.add('hidden');
+            document.body.classList.remove('minute-sheet-open');
+        }
+
+        function confirmMinutePicker() {
+            if (!minutePickerFieldId) return;
+            const minute = currentMinuteIndex();
+            const value = `08:${String(minute).padStart(2, '0')}`;
+
+            if (minutePickerFieldId === 'checkin-time') {
+                const maxMinute = Number(maxLateLimitTime.split(':')[1]);
+                if (minute > maxMinute) {
+                    showToast(`وقت البصمة يجب أن يكون بين 08:00 صباحاً وحتى الحد الأقصى (${maxLateLimitTime})`, 'error');
+                    return;
+                }
+            }
+
+            setTimeField(minutePickerFieldId, value);
+            closeMinutePicker();
+        }
+
+        buildMinuteWheel();
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !document.getElementById('minute-sheet').classList.contains('hidden')) {
+                closeMinutePicker();
+            }
+        });
+
+        function toggleView() {
+            const homeView = document.getElementById('view-home');
+            const settingsView = document.getElementById('view-settings');
+            const navBtn = document.getElementById('nav-btn');
+            const appTitle = document.getElementById('app-title');
+
+            if (homeView.classList.contains('hidden')) {
+                homeView.classList.remove('hidden');
+                settingsView.classList.add('hidden');
+                navBtn.innerText = "الإعدادات ⚙️";
+                appTitle.innerText = "بصمت الساعة كام؟";
+            } else {
+                homeView.classList.add('hidden');
+                settingsView.classList.remove('hidden');
+                navBtn.innerText = "الرئيسية 🏠";
+                appTitle.innerText = "الإعدادات";
+                setTimeField('official-time-input', officialAttendanceTime);
+                document.getElementById('grace-period-input').value = gracePeriodMinutes;
+                document.getElementById('count-from-input').value = countFromMinutes;
+                setTimeField('max-late-input', maxLateLimitTime);
+            }
+        }
+
+        function saveOfficialTime() {
+            const val = document.getElementById('official-time-input').value;
+            if (!val) {
+                showToast('من فضلك أدخل وقتاً صحيحاً', 'error');
+                return;
+            }
+            const [hours] = val.split(':').map(Number);
+            if (hours !== 8) {
+                showToast('ميعاد البصمة يجب أن يكون في حدود الساعة 8 صباحاً فقط', 'error');
+                return;
+            }
+
+            officialAttendanceTime = val;
+            localStorage.setItem('officialTime', val);
+            setTimeField('checkin-time', officialAttendanceTime);
+            showToast('تم حفظ ميعاد البصمة بنجاح!', 'success');
+        }
+
+        function saveGraceAndCountSettings() {
+            const graceVal = parseInt(document.getElementById('grace-period-input').value);
+            const countVal = parseInt(document.getElementById('count-from-input').value);
+
+            if (isNaN(graceVal) || graceVal < 0 || isNaN(countVal) || countVal < 0) {
+                showToast('من فضلك أدخل أرقاماً صحيحة', 'error');
+                return;
+            }
+
+            gracePeriodMinutes = graceVal;
+            countFromMinutes = countVal;
+            localStorage.setItem('gracePeriod', graceVal);
+            localStorage.setItem('countFrom', countVal);
+            updateUI();
+            showToast('تم حفظ إعدادات السماح وبدء الاحتساب بنجاح!', 'success');
+        }
+
+        function saveAllowedLimit() {
+            const val = parseInt(document.getElementById('allowed-limit-input').value);
+            if (isNaN(val) || val < 0) {
+                showToast('من فضلك أدخل رقماً صحيحاً', 'error');
+                return;
+            }
+            allowedLimitMinutes = val;
+            localStorage.setItem('allowedLimit', val);
+            updateUI();
+            showToast('تم حفظ الحد المسموح به بنجاح!', 'success');
+        }
+
+        function saveMaxLateLimit() {
+            const val = document.getElementById('max-late-input').value;
+            if (!val) {
+                showToast('من فضلك أدخل وقتاً صحيحاً', 'error');
+                return;
+            }
+            const [hours] = val.split(':').map(Number);
+            if (hours !== 8) {
+                showToast('يجب أن يكون الحد الأقصى في حدود الساعة 8 صباحاً فقط', 'error');
+                return;
+            }
+
+            maxLateLimitTime = val;
+            localStorage.setItem('maxLateLimit', val);
+            checkinTimeInput.max = maxLateLimitTime;
+            showToast('تم حفظ الحد الأقصى للبصمة بنجاح!', 'success');
+        }
+
+        function getStoredData() {
+            return JSON.parse(localStorage.getItem('checkIns')) || [];
+        }
+
+        function onDateChanged(dateVal) {
+            if (!dateVal) return;
+            const chosenMonth = dateVal.slice(0, 7);
+            selectedFilterMonth = chosenMonth;
+            updateUI();
+        }
+
+        function changeActiveMonth(monthVal) {
+            selectedFilterMonth = monthVal;
+            updateUI();
+        }
+
+        function handleSaveAttempt() {
+            const dateInput = document.getElementById('checkin-date').value;
+            const timeInput = document.getElementById('checkin-time').value;
+
+            if (!dateInput || !timeInput) {
+                showToast('من فضلك أدخل التاريخ ووقت البصمة', 'error');
+                return;
+            }
+
+            const records = getStoredData();
+            const existingRecord = records.find(r => r.date === dateInput);
+
+            if (existingRecord) {
+                showToast(`يوجد بالفعل سجل ليوم ${dateInput} (الساعة: ${existingRecord.time}). هل تريد استبداله؟`, 'confirm', () => {
+                    saveCheckIn();
+                }, 'تحديث السجل');
+            } else {
+                saveCheckIn();
+            }
+        }
+
+        function saveCheckIn() {
+            const dateInput = document.getElementById('checkin-date').value;
+            const timeInput = document.getElementById('checkin-time').value;
+
+            if (!dateInput || !timeInput) {
+                showToast('من فضلك أدخل التاريخ ووقت البصمة', 'error');
+                return;
+            }
+
+            const [offHours, offMinutes] = officialAttendanceTime.split(':').map(Number);
+            const [maxHours, maxMinutes] = maxLateLimitTime.split(':').map(Number);
+            const [inputHours, inputMinutes] = timeInput.split(':').map(Number);
+
+            if (inputHours !== 8) {
+                showToast('وقت البصمة يجب أن يكون ضمن ساعة 8 صباحاً فقط', 'error');
+                return;
+            }
+
+            const officialTotalMinutes = (offHours * 60) + offMinutes;
+            const graceThresholdMinutes = officialTotalMinutes + gracePeriodMinutes;
+            const countFromTotalMinutes = officialTotalMinutes + countFromMinutes;
+
+            const maxTotalMinutes = (maxHours * 60) + maxMinutes;
+            const inputTotalMinutes = (inputHours * 60) + inputMinutes;
+
+            const absoluteMinMinutes = 8 * 60;
+            if (inputTotalMinutes < absoluteMinMinutes || inputTotalMinutes > maxTotalMinutes) {
+                showToast(`وقت البصمة يجب أن يكون بين 08:00 صباحاً وحتى الحد الأقصى (${maxLateLimitTime})`, 'error');
+                return;
+            }
+
+            let diff = 0;
+            if (inputTotalMinutes > graceThresholdMinutes) {
+                diff = inputTotalMinutes - countFromTotalMinutes;
+                if (diff < 0) diff = 0;
+            }
+
+            let records = getStoredData();
+
+            const existingIndex = records.findIndex(r => r.date === dateInput);
+            const recordData = { 
+                date: dateInput, 
+                time: timeInput, 
+                delay: diff, 
+                officialTime: officialAttendanceTime,
+                gracePeriod: gracePeriodMinutes,
+                countFrom: countFromMinutes
+            };
+
+            if (existingIndex > -1) {
+                records[existingIndex] = recordData;
+            } else {
+                records.push(recordData);
+            }
+
+            records.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            localStorage.setItem('checkIns', JSON.stringify(records));
+            
+            selectedFilterMonth = dateInput.slice(0, 7);
+            
+            document.getElementById('checkin-date').value = localDateString();
+            setTimeField('checkin-time', officialAttendanceTime);
+
+            updateUI();
+            showToast('تم الحفظ بنجاح!', 'success');
+        }
+
+        function promptDeleteRecord(date) {
+            showToast(`هل تريد حذف سجل يوم ${date}؟`, 'confirm', () => {
+                let records = getStoredData();
+                records = records.filter(r => r.date !== date);
+                localStorage.setItem('checkIns', JSON.stringify(records));
+                updateUI();
+                showToast('تم حذف السجل بنجاح', 'warning');
+            }, 'تأكيد الحذف');
+        }
+
+        const BACKUP_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+        const BACKUP_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+        let pendingImport = null;
+
+        function isHourEightTime(time) {
+            const [hours] = String(time).split(':').map(Number);
+            return hours === 8;
+        }
+
+        function backupFileDate() {
+            const date = new Date();
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        function buildBackup() {
+            return {
+                version: 1,
+                exportedAt: new Date().toISOString(),
+                settings: {
+                    officialTime: officialAttendanceTime,
+                    gracePeriod: gracePeriodMinutes,
+                    countFrom: countFromMinutes,
+                    allowedLimit: allowedLimitMinutes,
+                    maxLateLimit: maxLateLimitTime,
+                },
+                checkIns: getStoredData(),
+            };
+        }
+
+        function downloadBackupFile(json, filename) {
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(url);
+        }
+
+        function exportBackup() {
+            const json = JSON.stringify(buildBackup(), null, 2);
+            const filename = `attendance-backup-${backupFileDate()}.json`;
+            downloadBackupFile(json, filename);
+            showToast('تم تنزيل ملف النسخ الاحتياطي', 'success');
+        }
+
+        function normalizeBackupRecord(raw) {
+            if (!raw || typeof raw !== 'object') return null;
+            const date = String(raw.date || '');
+            const time = String(raw.time || '');
+            if (!BACKUP_DATE_RE.test(date) || !BACKUP_TIME_RE.test(time)) return null;
+
+            const delay = Number(raw.delay);
+            const gracePeriod = Number(raw.gracePeriod);
+            const countFrom = Number(raw.countFrom);
+            return {
+                date,
+                time,
+                delay: Number.isFinite(delay) && delay >= 0 ? delay : 0,
+                officialTime: typeof raw.officialTime === 'string' ? raw.officialTime : officialAttendanceTime,
+                gracePeriod: Number.isFinite(gracePeriod) ? gracePeriod : gracePeriodMinutes,
+                countFrom: Number.isFinite(countFrom) ? countFrom : countFromMinutes,
+            };
+        }
+
+        function sanitizeBackupSettings(settings) {
+            if (!settings || typeof settings !== 'object') return null;
+            const result = {};
+
+            if (typeof settings.officialTime === 'string' && BACKUP_TIME_RE.test(settings.officialTime) && isHourEightTime(settings.officialTime)) {
+                result.officialTime = settings.officialTime;
+            }
+            if (typeof settings.maxLateLimit === 'string' && BACKUP_TIME_RE.test(settings.maxLateLimit) && isHourEightTime(settings.maxLateLimit)) {
+                result.maxLateLimit = settings.maxLateLimit;
+            }
+
+            const numericLimits = { gracePeriod: 60, countFrom: 60, allowedLimit: 1000 };
+            for (const [key, max] of Object.entries(numericLimits)) {
+                const value = Number(settings[key]);
+                if (Number.isFinite(value) && value >= 0 && value <= max) {
+                    result[key] = value;
+                }
+            }
+
+            return Object.keys(result).length ? result : null;
+        }
+
+        function parseBackup(text) {
+            let data;
+            try {
+                data = JSON.parse(text);
+            } catch {
+                return { error: 'الملف ليس JSON صالحاً' };
+            }
+
+            if (!data || typeof data !== 'object' || !Array.isArray(data.checkIns)) {
+                return { error: 'الملف لا يحتوي على سجلات بصمة' };
+            }
+
+            const byDate = new Map();
+            for (const item of data.checkIns) {
+                const record = normalizeBackupRecord(item);
+                if (!record) return { error: 'أحد السجلات ينقصه تاريخ أو وقت صحيح' };
+                byDate.set(record.date, record);
+            }
+
+            return {
+                backup: {
+                    checkIns: Array.from(byDate.values()),
+                    settings: sanitizeBackupSettings(data.settings),
+                },
+            };
+        }
+
+        function hideImportConfirm() {
+            pendingImport = null;
+            const panel = document.getElementById('import-confirm');
+            panel.classList.add('hidden');
+            document.getElementById('import-confirm-text').textContent = '';
+        }
+
+        function cancelImport() {
+            hideImportConfirm();
+        }
+
+        async function handleImportFile(input) {
+            const file = input.files && input.files[0];
+            input.value = '';
+            if (!file) return;
+
+            let text;
+            try {
+                text = await file.text();
+            } catch {
+                showToast('تعذر قراءة الملف', 'error');
+                return;
+            }
+
+            const parsed = parseBackup(text);
+            if (parsed.error) {
+                hideImportConfirm();
+                showToast(parsed.error, 'error');
+                return;
+            }
+
+            pendingImport = parsed.backup;
+            const count = parsed.backup.checkIns.length;
+            document.getElementById('import-confirm-text').textContent = `تم قراءة ${count} سجل. اختر طريقة الاستيراد.`;
+            document.getElementById('import-confirm').classList.remove('hidden');
+        }
+
+        function applyImportedSettings(settings) {
+            if (!settings) return;
+
+            if (settings.officialTime != null) {
+                officialAttendanceTime = settings.officialTime;
+                localStorage.setItem('officialTime', officialAttendanceTime);
+            }
+            if (settings.gracePeriod != null) {
+                gracePeriodMinutes = settings.gracePeriod;
+                localStorage.setItem('gracePeriod', gracePeriodMinutes);
+            }
+            if (settings.countFrom != null) {
+                countFromMinutes = settings.countFrom;
+                localStorage.setItem('countFrom', countFromMinutes);
+            }
+            if (settings.allowedLimit != null) {
+                allowedLimitMinutes = settings.allowedLimit;
+                localStorage.setItem('allowedLimit', allowedLimitMinutes);
+            }
+            if (settings.maxLateLimit != null) {
+                maxLateLimitTime = settings.maxLateLimit;
+                localStorage.setItem('maxLateLimit', maxLateLimitTime);
+                checkinTimeInput.max = maxLateLimitTime;
+            }
+
+            setTimeField('official-time-input', officialAttendanceTime);
+            document.getElementById('grace-period-input').value = gracePeriodMinutes;
+            document.getElementById('count-from-input').value = countFromMinutes;
+            document.getElementById('allowed-limit-input').value = allowedLimitMinutes;
+            setTimeField('max-late-input', maxLateLimitTime);
+            setTimeField('checkin-time', officialAttendanceTime);
+        }
+
+        function applyImport(mode) {
+            if (!pendingImport) return;
+
+            const imported = pendingImport.checkIns;
+            let records;
+            if (mode === 'replace') {
+                records = imported.slice();
+            } else {
+                const byDate = new Map(getStoredData().map((record) => [record.date, record]));
+                imported.forEach((record) => byDate.set(record.date, record));
+                records = Array.from(byDate.values());
+            }
+
+            records.sort((a, b) => new Date(b.date) - new Date(a.date));
+            localStorage.setItem('checkIns', JSON.stringify(records));
+            applyImportedSettings(pendingImport.settings);
+
+            const importedMonth = records[0]?.date?.slice(0, 7);
+            if (importedMonth) selectedFilterMonth = importedMonth;
+
+            hideImportConfirm();
+            updateUI();
+            showToast(mode === 'replace' ? 'تم استبدال البيانات بالملف' : 'تم دمج السجلات حسب التاريخ', 'success');
+        }
+
+        function confirmClearMonthHistory() {
+            showToast(`هل أنت متأكد من مسح سجلات شهر ${selectedFilterMonth}؟`, 'confirm', () => {
+                let records = getStoredData();
+                records = records.filter(r => !r.date.startsWith(selectedFilterMonth));
+                localStorage.setItem('checkIns', JSON.stringify(records));
+                updateUI();
+                showToast('تم مسح سجلات هذا الشهر', 'warning');
+            }, 'مسح الكل');
+        }
+
+        function formatMonthName(yearMonthStr) {
+            const [year, month] = yearMonthStr.split('-');
+            const dateObj = new Date(year, month - 1, 1);
+            const monthName = dateObj.toLocaleDateString('ar-EG', { month: 'long' });
+            return `${monthName} (${month}) ${year}`;
+        }
+
+        function getDayName(dateStr) {
+            const [year, month, day] = dateStr.split('-').map(Number);
+            const dateObj = new Date(year, month - 1, day);
+            return dateObj.toLocaleDateString('ar-EG', { weekday: 'long' });
+        }
+
+        function updateUI() {
+            const records = getStoredData();
+            const monthFilterSelect = document.getElementById('month-filter');
+            const historyList = document.getElementById('history-list');
+            const totalRawDelayEl = document.getElementById('total-raw-delay');
+            const remainingAllowanceEl = document.getElementById('remaining-allowance');
+            const allowanceLabel = document.getElementById('allowance-label');
+            const summaryCardTitle = document.getElementById('summary-card-title');
+            const historyTitle = document.getElementById('history-title');
+
+            let availableMonths = new Set();
+            availableMonths.add(todayDateStr.slice(0, 7));
+            records.forEach(r => {
+                if (r.date) availableMonths.add(r.date.slice(0, 7));
+            });
+
+            let sortedMonths = Array.from(availableMonths).sort().reverse();
+
+            monthFilterSelect.innerHTML = '';
+            sortedMonths.forEach(m => {
+                const opt = document.createElement('option');
+                opt.value = m;
+                opt.innerText = formatMonthName(m);
+                if (m === selectedFilterMonth) {
+                    opt.selected = true;
+                }
+                monthFilterSelect.appendChild(opt);
+            });
+
+            if (!sortedMonths.includes(selectedFilterMonth)) {
+                selectedFilterMonth = sortedMonths[0];
+            }
+
+            const formattedCurrentMonthLabel = formatMonthName(selectedFilterMonth);
+            summaryCardTitle.innerText = `ملخص شهر: ${formattedCurrentMonthLabel}`;
+            historyTitle.innerText = `سجل الأيام لشهر ${formattedCurrentMonthLabel}:`;
+
+            const monthFilteredRecords = records.filter(r => r.date && r.date.startsWith(selectedFilterMonth));
+
+            historyList.innerHTML = '';
+            let totalDelay = 0;
+
+            if (monthFilteredRecords.length === 0) {
+                historyList.innerHTML = '<p class="text-xs text-slate-500 text-center py-2">لا توجد سجلات في هذا الشهر بعد</p>';
+            }
+
+            monthFilteredRecords.forEach(record => {
+                totalDelay += record.delay;
+
+                const dayName = getDayName(record.date);
+                const item = document.createElement('div');
+                item.className = "flex justify-between items-center bg-slate-900 border border-slate-700/50 p-2.5 rounded-lg text-xs";
+                
+                let badgeText = `${record.delay} دقيقة`;
+                let badgeClass = record.delay > 0 ? 'text-amber-400' : 'text-emerald-400';
+
+                item.innerHTML = `
+                    <div>
+                        <span class="font-semibold text-slate-200">${record.date} (${dayName})</span> 
+                        <span class="text-slate-400">(البصمة: ${record.time})</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="font-bold ${badgeClass}">${badgeText}</span>
+                        <button onclick="promptDeleteRecord('${record.date}')" class="text-rose-400 hover:text-rose-300">حذف</button>
+                    </div>
+                `;
+                historyList.appendChild(item);
+            });
+
+            totalRawDelayEl.innerText = `${totalDelay} دقيقة`;
+
+            const remaining = allowedLimitMinutes - totalDelay;
+            allowanceLabel.innerText = `المتبقي من رصيد (${allowedLimitMinutes} دقيقة)`;
+            remainingAllowanceEl.innerText = `${remaining} دقيقة`;
+            
+            if (remaining >= 0) {
+                remainingAllowanceEl.className = "text-xl font-bold text-emerald-400";
+            } else {
+                remainingAllowanceEl.className = "text-xl font-bold text-rose-400";
+            }
+        }
+
+        updateUI();
+    </script>
+    <script>
+        if ("serviceWorker" in navigator) {
+            if (navigator.serviceWorker.controller) {
+                navigator.serviceWorker.addEventListener("controllerchange", () => {
+                    window.location.reload();
+                });
+            }
+            window.addEventListener("load", () => {
+                navigator.serviceWorker.register("./sw.js");
+            });
+        }
+    </script>
+</body>
+</html>
