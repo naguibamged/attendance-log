@@ -11,6 +11,24 @@
     <style>
         body { font-family: 'Cairo', sans-serif; }
         #toast-container { transition: all 0.3s ease-in-out; }
+        body.minute-sheet-open { overflow: hidden; }
+        .minute-sheet { position: fixed; inset: 0; z-index: 40; display: flex; align-items: flex-end; justify-content: center; }
+        .minute-sheet.hidden { display: none; }
+        .minute-sheet-backdrop { position: absolute; inset: 0; background: rgba(2, 6, 23, 0.72); }
+        .minute-sheet-panel { position: relative; width: min(100%, 32rem); background: #1e293b; border: 1px solid #334155; border-bottom: none; border-radius: 1.25rem 1.25rem 0 0; padding: 1.25rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom)); }
+        .minute-sheet-title { text-align: center; font-size: 1rem; font-weight: 700; color: #e2e8f0; margin-bottom: 1rem; }
+        .minute-picker-labels, .minute-wheel-row { display: flex; justify-content: center; gap: 1.5rem; }
+        .minute-picker-labels span, .minute-wheel { width: 5.5rem; text-align: center; }
+        .minute-picker-labels span { font-size: 0.75rem; font-weight: 600; color: #94a3b8; margin-bottom: 0.35rem; }
+        .minute-wheel-row { position: relative; }
+        .minute-wheel-highlight { position: absolute; left: 50%; top: 56px; width: 12.5rem; height: 56px; transform: translateX(-50%); border-radius: 0.9rem; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(52, 211, 153, 0.45); pointer-events: none; }
+        .minute-wheel { height: 168px; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; mask-image: linear-gradient(to bottom, transparent, #000 28%, #000 72%, transparent); }
+        .minute-wheel::-webkit-scrollbar { display: none; }
+        .minute-wheel-hour { overflow: hidden; }
+        .minute-wheel-pad, .minute-wheel-item { height: 56px; flex-shrink: 0; }
+        .minute-wheel-item { display: flex; align-items: center; justify-content: center; scroll-snap-align: center; font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; color: #64748b; direction: ltr; }
+        .minute-wheel-item.is-selected { color: #f8fafc; font-size: 2rem; font-weight: 700; }
+        .minute-sheet-actions { display: flex; gap: 0.75rem; margin-top: 1.25rem; }
     </style>
 </head>
 <body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center p-4 relative overflow-x-hidden">
@@ -57,10 +75,12 @@
                         onchange="onDateChanged(this.value)">
                 </div>
                 <div>
-                    <label for="checkin-time" class="block text-sm font-medium text-slate-300 mb-2">وقت البصمة الفعلي:</label>
-                    <input type="time" id="checkin-time" min="08:00" max="08:59"
-                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                        oninput="validateTimeInput(this)">
+                    <label for="checkin-time-btn" class="block text-sm font-medium text-slate-300 mb-2">وقت البصمة الفعلي:</label>
+                    <button type="button" id="checkin-time-btn" onclick="openMinutePicker('checkin-time')"
+                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold tracking-wide">
+                        08:00
+                    </button>
+                    <input type="hidden" id="checkin-time" value="08:00">
                 </div>
             </div>
 
@@ -103,11 +123,13 @@
             
             <!-- Official Attendance Time (ميعاد البصمة) -->
             <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50">
-                <label for="official-time-input" class="block text-sm font-medium text-slate-300 mb-2">ميعاد البصمة (الافتراضي للفتح):</label>
+                <label for="official-time-input-btn" class="block text-sm font-medium text-slate-300 mb-2">ميعاد البصمة (الافتراضي للفتح):</label>
                 <div class="flex gap-2">
-                    <input type="time" id="official-time-input" min="08:00" max="08:59"
-                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                        oninput="validateOfficialTimeInput(this)">
+                    <button type="button" id="official-time-input-btn" onclick="openMinutePicker('official-time-input')"
+                        class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold tracking-wide">
+                        08:00
+                    </button>
+                    <input type="hidden" id="official-time-input" value="08:00">
                     <button onclick="saveOfficialTime()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-sm transition-all">
                         حفظ
                     </button>
@@ -135,11 +157,13 @@
 
             <!-- Max Late Limit Input -->
             <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50">
-                <label for="max-late-input" class="block text-sm font-medium text-slate-300 mb-2">الحد الأقصى لوقت البصمة (نهاية الجهاز):</label>
+                <label for="max-late-input-btn" class="block text-sm font-medium text-slate-300 mb-2">الحد الأقصى لوقت البصمة (نهاية الجهاز):</label>
                 <div class="flex gap-2">
-                    <input type="time" id="max-late-input" min="08:00" max="08:59"
-                        class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                        oninput="validateMaxLimitInput(this)">
+                    <button type="button" id="max-late-input-btn" onclick="openMinutePicker('max-late-input')"
+                        class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-center text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold tracking-wide">
+                        08:59
+                    </button>
+                    <input type="hidden" id="max-late-input" value="08:59">
                     <button onclick="saveMaxLateLimit()" class="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-4 py-2 rounded-xl text-sm transition-all">
                         حفظ
                     </button>
@@ -191,6 +215,34 @@
 
     </div>
 
+    <div id="minute-sheet" class="minute-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="minute-sheet-title">
+        <button type="button" class="minute-sheet-backdrop" onclick="closeMinutePicker()" aria-label="إلغاء"></button>
+        <div class="minute-sheet-panel">
+            <h2 id="minute-sheet-title" class="minute-sheet-title">اختر الدقيقة</h2>
+            <div class="minute-picker-labels">
+                <span>الساعة</span>
+                <span>الدقيقة</span>
+            </div>
+            <div class="minute-wheel-row">
+                <div class="minute-wheel-highlight" aria-hidden="true"></div>
+                <div class="minute-wheel minute-wheel-hour" id="hour-wheel">
+                    <div class="minute-wheel-pad"></div>
+                    <div class="minute-wheel-item is-selected">08</div>
+                    <div class="minute-wheel-pad"></div>
+                </div>
+                <div class="minute-wheel" id="minute-wheel"></div>
+            </div>
+            <div class="minute-sheet-actions">
+                <button type="button" onclick="closeMinutePicker()" class="flex-1 bg-slate-700 hover:bg-slate-600 text-white font-bold py-3 rounded-xl transition-all">
+                    إلغاء
+                </button>
+                <button type="button" onclick="confirmMinutePicker()" class="flex-1 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-3 rounded-xl transition-all">
+                    تم
+                </button>
+            </div>
+        </div>
+    </div>
+
     <script>
         let officialAttendanceTime = localStorage.getItem('officialTime') || "08:00";
         let gracePeriodMinutes = parseInt(localStorage.getItem('gracePeriod')) !== NaN && localStorage.getItem('gracePeriod') !== null ? parseInt(localStorage.getItem('gracePeriod')) : 15;
@@ -202,14 +254,21 @@
         if (!maxLateLimitTime.startsWith("08:")) maxLateLimitTime = "08:59";
 
         // Initialize Form Inputs
-        const todayDateStr = new Date().toISOString().split('T')[0];
+        function localDateString(date = new Date()) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        const todayDateStr = localDateString();
         document.getElementById('checkin-date').value = todayDateStr;
-        document.getElementById('checkin-time').value = officialAttendanceTime;
-        document.getElementById('official-time-input').value = officialAttendanceTime;
+        setTimeField('checkin-time', officialAttendanceTime);
+        setTimeField('official-time-input', officialAttendanceTime);
         document.getElementById('grace-period-input').value = gracePeriodMinutes;
         document.getElementById('count-from-input').value = countFromMinutes;
         document.getElementById('allowed-limit-input').value = allowedLimitMinutes;
-        document.getElementById('max-late-input').value = maxLateLimitTime;
+        setTimeField('max-late-input', maxLateLimitTime);
 
         const checkinTimeInput = document.getElementById('checkin-time');
         checkinTimeInput.min = "08:00";
@@ -267,32 +326,103 @@
             setTimeout(() => toast.remove(), 300);
         }
 
-        function validateTimeInput(input) {
-            if (!input.value) return;
-            const [hours] = input.value.split(':').map(Number);
-            if (hours !== 8) {
-                showToast('يجب أن تكون الساعة 8 فقط', 'error');
-                input.value = officialAttendanceTime;
-            }
+        const MINUTE_ITEM_HEIGHT = 56;
+        const MINUTE_PICKER_TITLES = {
+            'checkin-time': 'وقت البصمة الفعلي',
+            'official-time-input': 'ميعاد البصمة',
+            'max-late-input': 'الحد الأقصى لوقت البصمة',
+        };
+        let minutePickerFieldId = null;
+
+        function setTimeField(id, value) {
+            const input = document.getElementById(id);
+            const button = document.getElementById(id + '-btn');
+            if (input) input.value = value;
+            if (button) button.textContent = value;
         }
 
-        function validateOfficialTimeInput(input) {
-            if (!input.value) return;
-            const [hours] = input.value.split(':').map(Number);
-            if (hours !== 8) {
-                showToast('ميعاد البصمة يجب أن يكون ضمن ساعة 8 صباحاً فقط', 'error');
-                input.value = "08:00";
+        function buildMinuteWheel() {
+            const wheel = document.getElementById('minute-wheel');
+            let html = '<div class="minute-wheel-pad"></div>';
+            for (let minute = 0; minute < 60; minute++) {
+                const label = String(minute).padStart(2, '0');
+                html += `<div class="minute-wheel-item" data-index="${minute}">${label}</div>`;
             }
+            html += '<div class="minute-wheel-pad"></div>';
+            wheel.innerHTML = html;
+
+            wheel.addEventListener('scroll', markSelectedMinute);
+            wheel.addEventListener('click', (event) => {
+                const item = event.target.closest('[data-index]');
+                if (!item) return;
+                wheel.scrollTop = Number(item.dataset.index) * MINUTE_ITEM_HEIGHT;
+                markSelectedMinute();
+            });
+            wheel.addEventListener('wheel', (event) => {
+                event.preventDefault();
+                if (event.deltaY === 0) return;
+                const next = Math.max(0, Math.min(59, currentMinuteIndex() + (event.deltaY > 0 ? 1 : -1)));
+                wheel.scrollTop = next * MINUTE_ITEM_HEIGHT;
+                markSelectedMinute();
+            }, { passive: false });
         }
 
-        function validateMaxLimitInput(input) {
-            if (!input.value) return;
-            const [hours] = input.value.split(':').map(Number);
-            if (hours !== 8) {
-                showToast('الحد الأقصى يجب أن يكون ضمن ساعة 8 صباحاً فقط', 'error');
-                input.value = "08:59";
-            }
+        function currentMinuteIndex() {
+            const wheel = document.getElementById('minute-wheel');
+            const index = Math.round(wheel.scrollTop / MINUTE_ITEM_HEIGHT);
+            return Math.max(0, Math.min(59, index));
         }
+
+        function markSelectedMinute() {
+            const index = currentMinuteIndex();
+            document.querySelectorAll('#minute-wheel .minute-wheel-item').forEach((item) => {
+                item.classList.toggle('is-selected', Number(item.dataset.index) === index);
+            });
+        }
+
+        function openMinutePicker(fieldId) {
+            minutePickerFieldId = fieldId;
+            const value = document.getElementById(fieldId).value || '08:00';
+            const minute = Math.max(0, Math.min(59, Number(value.split(':')[1]) || 0));
+            document.getElementById('minute-sheet-title').textContent = MINUTE_PICKER_TITLES[fieldId] || 'اختر الدقيقة';
+            document.getElementById('minute-sheet').classList.remove('hidden');
+            document.body.classList.add('minute-sheet-open');
+            const wheel = document.getElementById('minute-wheel');
+            requestAnimationFrame(() => {
+                wheel.scrollTop = minute * MINUTE_ITEM_HEIGHT;
+                markSelectedMinute();
+            });
+        }
+
+        function closeMinutePicker() {
+            minutePickerFieldId = null;
+            document.getElementById('minute-sheet').classList.add('hidden');
+            document.body.classList.remove('minute-sheet-open');
+        }
+
+        function confirmMinutePicker() {
+            if (!minutePickerFieldId) return;
+            const minute = currentMinuteIndex();
+            const value = `08:${String(minute).padStart(2, '0')}`;
+
+            if (minutePickerFieldId === 'checkin-time') {
+                const maxMinute = Number(maxLateLimitTime.split(':')[1]);
+                if (minute > maxMinute) {
+                    showToast(`وقت البصمة يجب أن يكون بين 08:00 صباحاً وحتى الحد الأقصى (${maxLateLimitTime})`, 'error');
+                    return;
+                }
+            }
+
+            setTimeField(minutePickerFieldId, value);
+            closeMinutePicker();
+        }
+
+        buildMinuteWheel();
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !document.getElementById('minute-sheet').classList.contains('hidden')) {
+                closeMinutePicker();
+            }
+        });
 
         function toggleView() {
             const homeView = document.getElementById('view-home');
@@ -310,10 +440,10 @@
                 settingsView.classList.remove('hidden');
                 navBtn.innerText = "الرئيسية 🏠";
                 appTitle.innerText = "الإعدادات";
-                document.getElementById('official-time-input').value = officialAttendanceTime;
+                setTimeField('official-time-input', officialAttendanceTime);
                 document.getElementById('grace-period-input').value = gracePeriodMinutes;
                 document.getElementById('count-from-input').value = countFromMinutes;
-                document.getElementById('max-late-input').value = maxLateLimitTime;
+                setTimeField('max-late-input', maxLateLimitTime);
             }
         }
 
@@ -331,7 +461,7 @@
 
             officialAttendanceTime = val;
             localStorage.setItem('officialTime', val);
-            document.getElementById('checkin-time').value = officialAttendanceTime;
+            setTimeField('checkin-time', officialAttendanceTime);
             showToast('تم حفظ ميعاد البصمة بنجاح!', 'success');
         }
 
@@ -480,8 +610,8 @@
             
             selectedFilterMonth = dateInput.slice(0, 7);
             
-            document.getElementById('checkin-date').value = new Date().toISOString().split('T')[0];
-            document.getElementById('checkin-time').value = officialAttendanceTime;
+            document.getElementById('checkin-date').value = localDateString();
+            setTimeField('checkin-time', officialAttendanceTime);
 
             updateUI();
             showToast('تم الحفظ بنجاح!', 'success');
@@ -678,12 +808,12 @@
                 checkinTimeInput.max = maxLateLimitTime;
             }
 
-            document.getElementById('official-time-input').value = officialAttendanceTime;
+            setTimeField('official-time-input', officialAttendanceTime);
             document.getElementById('grace-period-input').value = gracePeriodMinutes;
             document.getElementById('count-from-input').value = countFromMinutes;
             document.getElementById('allowed-limit-input').value = allowedLimitMinutes;
-            document.getElementById('max-late-input').value = maxLateLimitTime;
-            document.getElementById('checkin-time').value = officialAttendanceTime;
+            setTimeField('max-late-input', maxLateLimitTime);
+            setTimeField('checkin-time', officialAttendanceTime);
         }
 
         function applyImport(mode) {
@@ -729,7 +859,8 @@
         }
 
         function getDayName(dateStr) {
-            const dateObj = new Date(dateStr);
+            const [year, month, day] = dateStr.split('-').map(Number);
+            const dateObj = new Date(year, month - 1, day);
             return dateObj.toLocaleDateString('ar-EG', { weekday: 'long' });
         }
 
